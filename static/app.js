@@ -38,23 +38,24 @@ function renderChart(){
 function render(){
  const c=snapshot.counts,s=snapshot.stats;
  $("total").textContent=snapshot.total;$("delivered").textContent=c.delivered||0;
- $("rate").textContent=(snapshot.total?Math.round(100*(c.delivered||0)/snapshot.total):0)+"% of events";
+ $("rate").textContent=(snapshot.total?Math.round(100*(c.delivered||0)/snapshot.total):0)+"%";
  $("inflight").textContent=(c.queued||0)+(c.retrying||0);$("dead").textContent=c["dead-letter"]||0;
- $("dupes").textContent=s.duplicates||0;$("rejected").textContent=s.rejected||0;$("attemptCount").textContent=(s.attempts||0)+" delivery attempts";
+ $("dupes").textContent=s.duplicates||0;$("rejected").textContent=s.rejected||0;$("attemptCount").textContent=s.attempts||0;
+ const track=$("rateTrack").children;[c.delivered||0,(c.queued||0)+(c.retrying||0),c["dead-letter"]||0].forEach((n,i)=>track[i].style.width=(snapshot.total?n/snapshot.total*100:0)+"%");
  document.querySelectorAll("[data-mode]").forEach(b=>{const active=b.dataset.mode===snapshot.mode;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});
  $("modeDesc").textContent=modeHints[snapshot.mode];
  const query=$("search").value.toLowerCase().trim(), state=$("filter").value;
- const rows=snapshot.events.filter(e=>(!state||e.status===state)&&(!query||e.id.toLowerCase().includes(query)||e.type.toLowerCase().includes(query)));
+ const rows=snapshot.events.filter(e=>(!state||e.status===state||(state==="inprogress"&&["queued","retrying"].includes(e.status)))&&(!query||e.id.toLowerCase().includes(query)||e.type.toLowerCase().includes(query)));
  rows.sort((a,b)=>sortDirection*(typeof a[sortKey]==="number"?a[sortKey]-b[sortKey]:String(a[sortKey]).localeCompare(String(b[sortKey]))));
  const focused=document.activeElement?.dataset?.id;
  const scroll=document.querySelector(".tablewrap").scrollTop;
- $("eventCount").textContent=rows.length;$("eventsBody").replaceChildren();$("empty").hidden=rows.length>0;
+ document.querySelectorAll("[data-facet]").forEach(b=>{const active=b.dataset.facet===state;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});$("eventsBody").replaceChildren();$("empty").hidden=rows.length>0;
  for(const e of rows){
    const tr=document.createElement("tr");tr.dataset.id=e.id;tr.tabIndex=0;tr.setAttribute("aria-label",e.type+" "+e.id+", "+label(e.status));
    if(e.id===selected)tr.classList.add("selected");
-   const td=cell(tr,""),name=document.createElement("span"),id=document.createElement("span");
+   cell(tr,"").append(badge(e.status));const td=cell(tr,""),name=document.createElement("span"),id=document.createElement("span");
    name.className="event-type";name.textContent=e.type;id.className="event-id";id.textContent=e.id;td.append(name,id);
-   cell(tr,"").append(badge(e.status));cell(tr,e.attempts+"/3");cell(tr,stamp(e.created));
+   cell(tr,e.attempts+"/3");cell(tr,stamp(e.created));
    const choose=()=>{selected=e.id;render();detail().catch(x=>toast(x.message))};
    tr.onclick=choose;tr.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();choose()}};
    $("eventsBody").append(tr);
@@ -71,7 +72,7 @@ async function detail(){
  const e=result.event;$("inspectEmpty").hidden=true;$("inspectContent").hidden=false;
  $("inspectTitle").textContent=e.type;$("inspectId").textContent=e.id;$("inspectTime").textContent=stamp(e.created);
  $("inspectAttempts").textContent=e.attempts+" / 3";$("inspectReplays").textContent=e.replays;
- $("detailBadge").replaceChildren(badge(e.status));$("payload").textContent=JSON.stringify(JSON.parse(e.payload),null,2);
+ $("detailBadge").replaceChildren(badge(e.status));$("payload").textContent=JSON.stringify(JSON.parse(e.payload),null,2);$("payloadPreview").textContent=$("payload").textContent;
  $("replay").hidden=e.status!=="dead-letter";
  $("timeline").replaceChildren(...result.timeline.map(a=>{
    const li=document.createElement("li"),title=document.createElement("b"),time=document.createElement("time"),sub=document.createElement("small");
@@ -89,15 +90,17 @@ async function action(path,data,success){
  try{const result=await api(path,data);if(result.id){last=result.id;selected=result.id;$("duplicate").disabled=false;}$("filter").value="";$("search").value="";toast(success);await refresh()}catch(e){toast(e.message)}
 }
 function chooseTab(payload){
- $("payloadButton").setAttribute("aria-selected",String(payload));$("timelineButton").setAttribute("aria-selected",String(!payload));$("payloadTab").hidden=!payload;$("timelineTab").hidden=payload;
+ $("payloadButton").setAttribute("aria-selected",String(payload));$("timelineButton").setAttribute("aria-selected",String(!payload));$("payloadTab").hidden=!payload;$("timelineTab").hidden=payload;document.querySelector(".payload-summary").hidden=payload;
 }
 $("timelineButton").onclick=()=>chooseTab(false);$("payloadButton").onclick=()=>chooseTab(true);
 $("refresh").onclick=refresh;
-$("jumpSimulator").onclick=()=>$("simulator").focus();
+$("jumpSimulator").onclick=()=>{$("simulator").scrollIntoView({block:"nearest"});$("kind").focus({preventScroll:true})};
 $("send").onclick=()=>action("/api/demo",{type:$("kind").value},"Signed event accepted.");
 $("duplicate").onclick=()=>action("/api/demo",{duplicate:last},"Duplicate suppressed.");
 $("replay").onclick=()=>action("/api/events/"+encodeURIComponent(selected)+"/replay",{},"Replay scheduled.");
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>action("/api/mode",{mode:b.dataset.mode},"Destination: "+b.dataset.mode+"."));
 document.querySelectorAll("[data-sort]").forEach(b=>b.onclick=()=>{if(sortKey===b.dataset.sort)sortDirection*=-1;else{sortKey=b.dataset.sort;sortDirection=sortKey==="created"?-1:1;}if(snapshot)render()});
+document.querySelectorAll("[data-facet]").forEach(b=>b.onclick=()=>{$("filter").value=b.dataset.facet;if(snapshot)render()});
+if(matchMedia("(max-width: 800px)").matches)document.querySelector(".side-stats").open=false;
 $("filter").onchange=()=>{if(snapshot)render()};$("search").oninput=()=>{if(snapshot)render()};
 refresh();setInterval(refresh,900);

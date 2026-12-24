@@ -1,31 +1,40 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RelayForge · Event delivery</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body><header class="chrome"><a class="brand" href="/" aria-label="RelayForge home"><svg class="brandmark" viewBox="0 0 30 30" fill="none" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="6" stroke="currentColor"/><path d="M8 10h10l-3-3m3 3-3 3M22 20H12l3 3m-3-3 3-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>RelayForge</strong></a><div class="crumbs"><span>Workspace</span><span class="slash">/</span><span>Events</span></div><div class="connection"><span class="live-dot"></span><span id="connection">Connected</span><span class="environment">Local sandbox</span></div></header>
+<body>
+<header class="chrome"><a class="brand" href="/" aria-label="RelayForge home"><svg class="brandmark" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 6h7v7H5zM16 15h7v7h-7zM12 9h8v6M9 13v6h7" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><strong>relayforge</strong></a><div class="project-path"><span>local</span><span>/</span><b>webhooks</b></div><div class="connection"><span class="live-dot"></span><span id="connection">Connected</span></div><button class="primary" id="jumpSimulator"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg> Send test event</button></header>
+<div class="app">
+<aside class="sidebar">
+  <div class="side-title">Delivery states</div>
+  <div class="facets" aria-label="Delivery state shortcuts">
+    <button data-facet="" class="active"><span class="facet-icon all">☰</span><span>All events</span><b id="total">0</b></button>
+    <button data-facet="delivered"><i class="state-dot delivered"></i><span>Delivered</span><b id="delivered">0</b></button>
+    <button data-facet="inprogress"><i class="state-dot queued"></i><span>In progress</span><b id="inflight">0</b></button>
+    <button data-facet="dead-letter"><i class="state-dot dead-letter"></i><span>Dead letter</span><b id="dead">0</b></button>
+  </div>
+  <div class="side-divider"></div>
+  <details class="side-stats" open><summary>Delivery summary</summary>
+  <div class="summary-rate"><strong id="rate">0%</strong><span>delivered</span></div>
+  <div class="rate-track" id="rateTrack" aria-hidden="true"><i></i><i></i><i></i></div>
+  <dl class="counters"><div><dt>Duplicate events</dt><dd id="dupes">0</dd></div><div><dt>Rejected signatures</dt><dd id="rejected">0</dd></div><div><dt>Delivery attempts</dt><dd id="attemptCount">0</dd></div></dl>
+  <div class="side-divider"></div>
+  <div class="side-title chart-title">Arrival volume <span>Recent</span></div>
+  <div class="chart" id="chart" aria-label="Recent event volume chart" role="img"><div class="chart-scale" id="chartScale"></div><div class="plot" id="plot"></div></div><div id="chartLabels" class="chart-labels"></div></details>
+  <div class="sidebar-footer"><span class="local-square"></span><div><b>Local sandbox</b><small>Simulator only • no outbound traffic</small></div></div>
+</aside>
 <main>
-  <div class="page-head"><div><h1>Event delivery</h1><p>Inspect webhook traffic, delivery attempts and retry outcomes.</p></div><div class="head-actions"><span class="auto-refresh"><span class="live-dot"></span> Live updates</span><button class="outline" id="jumpSimulator"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14" /></svg> New test event</button></div></div>
-  <section class="summary" aria-label="Delivery statistics">
-    <div class="summary-stat"><span>Unique events</span><strong id="total">0</strong><small>All recorded events</small></div>
-    <div class="summary-stat"><span>Delivered</span><strong id="delivered">0</strong><small id="rate">0% of events</small></div>
-    <div class="summary-stat"><span>In progress</span><strong id="inflight">0</strong><small>Queued and retrying</small></div>
-    <div class="summary-stat"><span>Dead letter</span><strong id="dead">0</strong><small>Manual replay required</small></div>
-    <div class="summary-stat"><span>Duplicates</span><strong id="dupes">0</strong><small>Suppressed at intake</small></div>
-  </section>
-  <section class="traffic">
-    <div class="section-heading"><div><h2>Event volume</h2><p>Recent events grouped by arrival time and current state.</p></div><div class="chart-legend"><span><i class="swatch delivered"></i> Delivered</span><span><i class="swatch queued"></i> In progress</span><span><i class="swatch dead-letter"></i> Dead letter</span></div></div>
-    <div class="chart" id="chart" aria-label="Recent event volume chart" role="img"><div class="chart-scale" id="chartScale"><span>0</span></div><div class="plot" id="plot"></div></div><div id="chartLabels" class="chart-labels"></div>
-  </section>
-  <section class="workspace" id="events">
-    <div class="log">
-      <div class="section-heading log-heading"><div><h2>Event log <span id="eventCount" class="count">0</span></h2><p>Latest 100 events</p></div><button class="subtle" id="refresh" title="Refresh events" aria-label="Refresh events"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6 6 0 1 0 .2 3M16 3v5h-5"/></svg></button></div>
-      <div class="toolbar"><label class="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="search" type="search" placeholder="Find event ID or type" aria-label="Find events"></label><select id="filter" aria-label="Filter event state"><option value="">All states</option><option>queued</option><option>retrying</option><option>delivered</option><option>dead-letter</option></select></div>
-      <div class="tablewrap"><table><thead><tr><th><button class="sort" data-sort="type">Event type <span></span></button></th><th><button class="sort" data-sort="status">State <span></span></button></th><th><button class="sort" data-sort="attempts">Attempts <span></span></button></th><th><button class="sort" data-sort="created">Arrived <span></span></button></th></tr></thead><tbody id="eventsBody"></tbody></table></div><div id="empty" class="empty"><strong>No events to show</strong><span>Send a test event or clear your filters.</span></div><div id="tableFoot" class="table-foot">0 events</div>
-    </div>
-    <aside class="inspector" id="inspect"><div class="section-heading"><h2>Event details</h2><span class="inspector-tag" id="detailBadge">—</span></div><div id="inspectEmpty" class="inspect-empty">Select an event from the log to see its delivery history and payload.</div><div id="inspectContent" hidden>
-      <div class="event-heading"><h3 id="inspectTitle"></h3><code id="inspectId"></code></div><dl class="event-meta"><div><dt>Arrived</dt><dd id="inspectTime">—</dd></div><div><dt>Attempts</dt><dd id="inspectAttempts">—</dd></div><div><dt>Replays</dt><dd id="inspectReplays">—</dd></div></dl>
-      <button id="replay" class="outline replay" hidden>Replay dead letter</button>
-      <div class="tabs" role="tablist" aria-label="Event detail views"><button role="tab" aria-selected="true" aria-controls="timelineTab" id="timelineButton">Delivery history</button><button role="tab" aria-selected="false" aria-controls="payloadTab" id="payloadButton">Payload</button></div><div id="timelineTab" role="tabpanel" aria-labelledby="timelineButton"><ol id="timeline"></ol></div><div id="payloadTab" role="tabpanel" aria-labelledby="payloadButton" hidden><pre id="payload"></pre></div></div>
-    </aside>
-  </section>
-  <section id="simulator" class="simulator" tabindex="-1"><div><h2>Test event</h2><p>Send synthetic events through the queue. No external requests.</p></div><div class="sim-fields"><div class="form-field"><label>Destination health</label><div class="segments" id="modes"><button data-mode="healthy">Healthy</button><button data-mode="flaky">Flaky</button><button data-mode="offline">Offline</button></div><small id="modeDesc">Delivered on the first attempt.</small></div><div class="form-field"><label for="kind">Event type</label><select id="kind"><option>order.created</option><option>invoice.paid</option><option>customer.updated</option></select><small>Signed and validated on intake.</small></div></div><div class="sim-actions"><button class="primary" id="send">Send signed event</button><button class="outline" id="duplicate" disabled>Resend last event</button></div></section>
-  <footer><span>RelayForge / local integration lab</span><span>Rejected signatures: <b id="rejected">0</b></span><span id="attemptCount">0 delivery attempts</span></footer>
-</main><div role="status" id="toast"></div></body></html>
+  <div class="work-header"><div><h1>Event delivery</h1><span>POST <code>/api/webhooks</code></span></div><div class="head-tools"><span class="live-caption"><i class="live-dot"></i> Polling</span><button class="quiet" id="refresh" title="Refresh events" aria-label="Refresh events"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6 6 0 1 0 .2 3M16 3v5h-5"/></svg></button></div></div>
+  <div class="workspace" id="events">
+    <section class="log">
+      <div class="toolbar"><label class="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="search" type="search" placeholder="Filter events…" aria-label="Find events"></label><select id="filter" aria-label="Filter event state"><option value="">All states</option><option value="queued">Queued</option><option value="retrying">Retrying</option><option value="inprogress">In progress</option><option value="delivered">Delivered</option><option value="dead-letter">Dead letter</option></select></div>
+      <div class="tablewrap"><table><thead><tr><th><button class="sort" data-sort="status">Status <span></span></button></th><th><button class="sort" data-sort="type">Event <span></span></button></th><th><button class="sort" data-sort="attempts">Tries <span></span></button></th><th><button class="sort" data-sort="created">Time <span></span></button></th></tr></thead><tbody id="eventsBody"></tbody></table></div><div id="empty" class="empty"><strong>No matching events</strong><span>Send a test event or clear your filters.</span></div><div id="tableFoot" class="table-foot">0 events</div>
+    </section>
+    <section class="inspector" id="inspect"><div class="inspector-heading"><h2>Inspector</h2><span id="detailBadge">—</span></div><div id="inspectEmpty" class="inspect-empty">Select an event from the stream to inspect the payload and retry history.</div><div id="inspectContent" hidden>
+      <div class="event-heading"><h3 id="inspectTitle"></h3><code id="inspectId"></code></div>
+      <div class="detail-band"><dl class="event-meta"><div><dt>Received</dt><dd id="inspectTime">—</dd></div><div><dt>Attempts</dt><dd id="inspectAttempts">—</dd></div><div><dt>Replays</dt><dd id="inspectReplays">—</dd></div></dl><button id="replay" class="outline replay" hidden>Replay event</button></div>
+      <div class="tabs" role="tablist" aria-label="Event detail views"><button role="tab" aria-selected="true" aria-controls="timelineTab" id="timelineButton">Attempts</button><button role="tab" aria-selected="false" aria-controls="payloadTab" id="payloadButton">Raw JSON</button></div>
+      <div id="timelineTab" role="tabpanel" aria-labelledby="timelineButton"><ol id="timeline"></ol></div><div id="payloadTab" role="tabpanel" aria-labelledby="payloadButton" hidden><pre id="payload"></pre></div>
+      <details class="payload-summary" open><summary>Payload preview</summary><pre id="payloadPreview"></pre></details>
+    </div></section>
+  </div>
+  <section id="simulator" class="simulator" tabindex="-1"><div class="sim-title"><h2>Test bench</h2><small>Simulated destination</small></div><div class="sim-inputs"><div class="form-field"><label>Behavior</label><div class="segments" id="modes"><button data-mode="healthy">Healthy</button><button data-mode="flaky">Flaky</button><button data-mode="offline">Offline</button></div></div><div class="form-field event-select"><label for="kind">Event</label><select id="kind"><option>order.created</option><option>invoice.paid</option><option>customer.updated</option></select></div></div><div class="sim-actions"><button class="primary" id="send">Send</button><button class="outline" id="duplicate" disabled>Resend last</button></div><div id="modeDesc" class="sim-description"></div></section>
+</main></div><div role="status" id="toast"></div></body></html>

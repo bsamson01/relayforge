@@ -2,7 +2,7 @@
 
 A local integration reliability lab. Follow a synthetic webhook from signed ingress through a durable queue, automatic retries and dead-letter recovery, all inside a responsive control plane.
 
-![RelayForge event delivery console showing volume, log, and selected dead-letter details](docs/dashboard.png)
+![RelayForge webhook workbench showing delivery filters, event stream, and selected dead-letter inspector](docs/dashboard.png)
 
 [Mobile layout screenshot](docs/mobile.png). Both images come from real local synthetic events, not design mockups.
 
@@ -44,7 +44,7 @@ signed JSON --> HMAC + timestamp + schema --> SQLite durable event queue
 - **Idempotency:** duplicate IDs with identical canonical payloads never produce additional delivery; conflicting payloads return HTTP 409.
 - **Durability:** SQLite transactions serialize event enrollment and claims. The worker and dashboard use independent connections. Every attempt, duplicate and replay adds timeline evidence.
 - **Recovery:** bounded exponential backoff, dead-letter exhaustion and controlled replay.
-- **Observability:** state counts, delivery rate, actual arrival-volume chart, attempt counts, duplicate/rejection metrics, searchable and sortable event log, payload and delivery history.
+- **Observability:** state counts, delivery rate, actual arrival-volume chart, attempt counts, duplicate/rejection metrics, searchable and sortable event log, state shortcuts, split-pane payload and delivery history inspector, and a compact simulator bench.
 - **Isolation:** loopback-only listener, host/origin validation, JSON-only mutations, no arbitrary destinations, no network dependencies.
 
 ### API
