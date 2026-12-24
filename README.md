@@ -44,7 +44,7 @@ signed JSON --> HMAC + timestamp + schema --> SQLite durable event queue
 - **Idempotency:** duplicate IDs with identical canonical payloads never produce additional delivery; conflicting payloads return HTTP 409.
 - **Durability:** SQLite transactions serialize event enrollment and claims. The worker and dashboard use independent connections. Every attempt, duplicate and replay adds timeline evidence.
 - **Recovery:** bounded exponential backoff, dead-letter exhaustion and controlled replay.
-- **Observability:** state counts, delivery rate, actual arrival-volume chart, attempt counts, duplicate/rejection metrics, searchable and sortable event log, state shortcuts, split-pane payload and delivery history inspector, and a compact simulator bench.
+- **Observability:** state counts, delivery rate, actual arrival-volume chart, attempt counts, duplicate/rejection metrics, server-side searchable, sortable and paginated full-history event log, state shortcuts, split-pane payload and delivery history inspector, and a compact simulator bench.
 - **Isolation:** loopback-only listener, host/origin validation, JSON-only mutations, no arbitrary destinations, no network dependencies.
 
 ### API
@@ -52,12 +52,14 @@ signed JSON --> HMAC + timestamp + schema --> SQLite durable event queue
 | Method | Path | Result |
 | --- | --- | --- |
 | GET | /health | Basic health |
-| GET | /api/state | Recent events and counters |
+| GET | /api/state | Paginated log, global counters and latest 100 chart points |
 | GET | /api/events/:id | Event + full timeline |
 | POST | /api/webhooks | Signed event, new 202 / duplicate 200 |
 | POST | /api/demo | Generate a synthetic signed event (or duplicate existing one) |
 | POST | /api/mode | Set healthy, flaky or offline |
 | POST | /api/events/:id/replay | Retry dead-letter event |
+
+The event log queries the entire database rather than only the latest 100 entries. Use `q` (literal case-insensitive ID/type substring), `state`, `sort` (created, type, status, attempts), `direction` (asc/desc), `page` and `size` (1–100) on `/api/state`. The UI displays 25 results per page; summary and arrival chart remain independent of log filters.
 
 For a controlled external-client example, start with a **local test secret**; without one the process generates an ephemeral secret for the built-in simulator.
 
@@ -84,7 +86,7 @@ python3 -m py_compile relayforge.py send_example.py
 node --check static/app.js  # optional, if Node.js installed
 ```
 
-The tests include HMAC rejection and expiration, schema validation, duplicate delivery suppression, ID conflicts, retry timing, dead-letter/replay flow, persistent state, and real local HTTP routes with host/origin checks.
+The tests include HMAC rejection and expiration, schema validation, duplicate delivery suppression, ID conflicts, retry timing, dead-letter/replay flow, persistent state, full-history search, stable page ordering, parameter validation, and real local HTTP routes with host/origin checks.
 
 ## Boundaries
 

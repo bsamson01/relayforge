@@ -77,6 +77,42 @@ class RelayTests(unittest.TestCase):
         restarted.tick()
         self.assertEqual(restarted.snapshot()["counts"],{"delivered":1})
 
+    def test_full_history_pagination_and_search(self):
+        for i in range(126):
+            self.now += 1
+            self.ingest({"id": f"evt_{i:03}", "type": "invoice.paid" if i == 0 else "order.created",
+                         "data": {"reference": "DEMO", "amount_cents": 100}})
+            if i % 2 == 0:
+                self.r.tick()
+        all_ids = []
+        for page in range(1, 7):
+            result = self.r.snapshot(page=page, size=25)
+            all_ids.extend(e["id"] for e in result["events"])
+            self.assertEqual(result["matching"], 126)
+            self.assertEqual(result["pages"], 6)
+            self.assertEqual(len(result["recent"]), 100)
+        self.assertEqual(len(set(all_ids)), 126)
+        self.assertEqual(all_ids[0], "evt_125")
+        self.assertEqual(all_ids[-1], "evt_000")
+        filtered = self.r.snapshot(query="INVOICE", size=25)
+        self.assertEqual([e["id"] for e in filtered["events"]], ["evt_000"])
+        self.assertEqual(filtered["total"], 126)
+        self.assertEqual(filtered["matching"], 1)
+        self.assertEqual(self.r.snapshot(query="%")["matching"], 0)
+        self.assertEqual(self.r.snapshot(state="inprogress")["matching"], 63)
+        self.assertEqual(self.r.snapshot(sort="created", direction="asc")["events"][0]["id"], "evt_000")
+        self.assertEqual(self.r.snapshot(page=99, size=25)["page"], 6)
+
+    def test_stable_sort_and_invalid_parameters(self):
+        for i in range(5):
+            self.ingest({"id": f"evt_{i}", "type": "order.created",
+                         "data": {"reference": "DEMO", "amount_cents": 100}})
+        self.assertEqual([e["id"] for e in self.r.snapshot(sort="status", page=2, size=2)["events"]],
+                         ["evt_2", "evt_1"])
+        for kw in ({"sort": "id; DROP TABLE events"}, {"state": "bad"}, {"size": 101}, {"page": 0}):
+            with self.assertRaises(RelayError):
+                self.r.snapshot(**kw)
+
     def test_replay_only_dead(self):
         self.ingest()
         with self.assertRaises(RelayError):

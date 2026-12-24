@@ -52,3 +52,14 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.req("/api/demo",{},{"Origin":"http://evil.invalid"})[0],403)
         self.assertEqual(self.req("/api/webhooks",{})[0],401)
         self.assertEqual(self.req("/api/demo",{"duplicate":{}})[0],422)
+
+    def test_log_parameters(self):
+        for _ in range(3):
+            self.assertEqual(self.req("/api/demo",{"type":"invoice.paid"})[0],202)
+        result=json.loads(self.req("/api/state?q=invoice&state=queued&size=2&page=2&sort=created&direction=asc")[1])
+        self.assertEqual(result["page"],2)
+        self.assertEqual(result["matching"],3)
+        self.assertEqual(len(result["events"]),1)
+        self.assertEqual(len(result["recent"]),3)
+        for query in ("page=no", "size=101", "sort=bad", "q=a&q=b", "unknown=1"):
+            self.assertEqual(self.req("/api/state?"+query)[0],422)

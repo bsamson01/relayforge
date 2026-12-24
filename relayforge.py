@@ -13,7 +13,7 @@ import uuid
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent
 TYPES = ("order.created", "invoice.paid", "customer.updated")
@@ -74,6 +74,9 @@ class Relay:
             CREATE TABLE IF NOT EXISTS stats(key TEXT PRIMARY KEY, value INTEGER);
             CREATE TABLE IF NOT EXISTS config(key TEXT PRIMARY KEY, value TEXT);
             INSERT OR IGNORE INTO config VALUES('mode','healthy');
+            CREATE INDEX IF NOT EXISTS events_created_idx ON events(created DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS events_status_idx ON events(status, created DESC);
+            CREATE INDEX IF NOT EXISTS timeline_event_idx ON timeline(event_id, id);
             """)
     @contextmanager
     def conn(self):
@@ -171,14 +174,41 @@ class Relay:
                 raise RelayError(409, "Only dead-letter events can be replayed.")
             self.note(c, event_id, "replay", "Manual replay • fresh retry budget")
 
-    def snapshot(self):
+    def snapshot(self, query="", state="", sort="created", direction="desc", page=1, size=100):
+        """Read one bounded log page, global counters and recent chart points atomically."""
+        columns = {"created", "type", "status", "attempts"}
+        states = {"", "queued", "retrying", "inprogress", "delivered", "dead-letter"}
+        if sort not in columns or direction not in {"asc", "desc"} or state not in states:
+            raise RelayError(422, "Invalid log sort or state.")
+        if not 1 <= size <= 100 or not 1 <= page <= 1_000_000 or len(query) > 100:
+            raise RelayError(422, "Invalid log query or page.")
+        criteria, params = [], []
+        if state == "inprogress":
+            criteria.append("status IN ('queued', 'retrying')")
+        elif state:
+            criteria.append("status=?")
+            params.append(state)
+        if query:
+            criteria.append("(instr(lower(id), lower(?))>0 OR instr(lower(type), lower(?))>0)")
+            params.extend([query, query])
+        where = " WHERE " + " AND ".join(criteria) if criteria else ""
         with self.conn() as c:
+            c.execute("BEGIN")
             counts = {r[0]: r[1] for r in c.execute("SELECT status,COUNT(*) FROM events GROUP BY status")}
             stats = {r[0]: r[1] for r in c.execute("SELECT key,value FROM stats")}
-            events = [dict(r) for r in c.execute("SELECT * FROM events ORDER BY created DESC LIMIT 100")]
+            matching = c.execute("SELECT COUNT(*) FROM events" + where, params).fetchone()[0]
+            pages = max(1, (matching + size - 1) // size)
+            page = min(page, pages)
+            # Stable tie-breakers keep rows ordered even when timestamps or statuses match.
+            events = [dict(r) for r in c.execute(
+                f"SELECT * FROM events{where} ORDER BY {sort} {direction}, id DESC LIMIT ? OFFSET ?",
+                (*params, size, (page - 1) * size))]
+            recent = [dict(r) for r in c.execute(
+                "SELECT created,status FROM events ORDER BY created DESC,id DESC LIMIT 100")]
             mode = c.execute("SELECT value FROM config WHERE key='mode'").fetchone()[0]
             return {"counts": counts, "stats": stats, "events": events, "mode": mode,
-                    "total": sum(counts.values()), "now": self.clock()}
+                    "total": sum(counts.values()), "now": self.clock(), "recent": recent,
+                    "matching": matching, "page": page, "pages": pages, "size": size}
 
     def detail(self, event_id):
         with self.conn() as c:
@@ -213,7 +243,8 @@ class Handler(BaseHTTPRequestHandler):
             origin = self.headers.get("Origin")
             if origin and origin not in {"http://" + host for host in permitted}:
                 raise RelayError(403, "Origin not permitted.")
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = parsed.path
             relay = self.server.relay
             if method == "GET":
                 assets = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8")}
@@ -221,7 +252,18 @@ class Handler(BaseHTTPRequestHandler):
                     f, mime = assets[path]
                     return self.response((ROOT / "static" / f).read_bytes(), mime=mime)
                 if path == "/api/state":
-                    return self.response(relay.snapshot())
+                    try:
+                        values = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=6)
+                        if any(len(v) != 1 for v in values.values()) or set(values) - {"q","state","sort","direction","page","size"}:
+                            raise ValueError()
+                        args = {k: v[0] for k, v in values.items()}
+                        args["query"] = args.pop("q", "")
+                        for key in ("page", "size"):
+                            if key in args:
+                                args[key] = int(args[key])
+                    except ValueError:
+                        raise RelayError(422, "Invalid log parameters.") from None
+                    return self.response(relay.snapshot(**args))
                 if path == "/health":
                     return self.response({"ok": True})
                 if path.startswith("/api/events/"):

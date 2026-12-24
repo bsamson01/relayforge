@@ -998,3 +998,9 @@ pre {
     display:block
   }
 }
+
+/* Compact log navigation remains visible below the scrolling event rows. */
+.table-foot {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pagination {display:flex;gap:6px;align-items:center;white-space:nowrap}
+.pagination button {width:30px;height:30px;padding:0;font-size:20px;line-height:1}
+.pagination button:disabled {opacity:.35;cursor:default}

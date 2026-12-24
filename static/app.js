@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-let snapshot, selected, last, messageTimer, sortKey="created", sortDirection=-1;
+let snapshot, selected, last, messageTimer, sortKey="created", sortDirection=-1, page=1, pending=false, revision=0;
 const api = async (path, data) => {
   const r=await fetch(path,data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
   const result=await r.json();
@@ -15,7 +15,7 @@ function toast(message){$("toast").textContent=message;$("toast").classList.add(
 function cell(tr,str){const td=document.createElement("td");td.textContent=str;tr.append(td);return td}
 function badge(status){const element=document.createElement("span");element.className="badge "+status;element.textContent=label(status);return element}
 function renderChart(){
- const events=snapshot.events;
+ const events=snapshot.recent;
  const now=snapshot.now||Date.now()/1000;
  const startRaw=events.length?Math.min(...events.map(e=>e.created)):now;
  const endRaw=events.length?Math.max(...events.map(e=>e.created)):now;
@@ -44,9 +44,8 @@ function render(){
  const track=$("rateTrack").children;[c.delivered||0,(c.queued||0)+(c.retrying||0),c["dead-letter"]||0].forEach((n,i)=>track[i].style.width=(snapshot.total?n/snapshot.total*100:0)+"%");
  document.querySelectorAll("[data-mode]").forEach(b=>{const active=b.dataset.mode===snapshot.mode;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});
  $("modeDesc").textContent=modeHints[snapshot.mode];
- const query=$("search").value.toLowerCase().trim(), state=$("filter").value;
- const rows=snapshot.events.filter(e=>(!state||e.status===state||(state==="inprogress"&&["queued","retrying"].includes(e.status)))&&(!query||e.id.toLowerCase().includes(query)||e.type.toLowerCase().includes(query)));
- rows.sort((a,b)=>sortDirection*(typeof a[sortKey]==="number"?a[sortKey]-b[sortKey]:String(a[sortKey]).localeCompare(String(b[sortKey]))));
+ const state=$("filter").value, rows=snapshot.events;
+ page=snapshot.page;
  const focused=document.activeElement?.dataset?.id;
  const scroll=document.querySelector(".tablewrap").scrollTop;
  document.querySelectorAll("[data-facet]").forEach(b=>{const active=b.dataset.facet===state;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});$("eventsBody").replaceChildren();$("empty").hidden=rows.length>0;
@@ -62,7 +61,11 @@ function render(){
    if(e.id===focused)tr.focus({preventScroll:true});
  }
  document.querySelector(".tablewrap").scrollTop=scroll;
- $("tableFoot").textContent=rows.length+" shown / "+snapshot.total+" recorded";
+ const from=rows.length?(page-1)*snapshot.size+1:0;
+ $("tableFoot").textContent=from+"–"+(from?from+rows.length-1:0)+" of "+snapshot.matching+" matching";
+ $("pageNumber").textContent=page+" / "+snapshot.pages;
+ $("prevPage").disabled=page<=1;
+ $("nextPage").disabled=page>=snapshot.pages;
  document.querySelectorAll("[data-sort]").forEach(b=>{const active=b.dataset.sort===sortKey;b.querySelector("span").textContent=active?(sortDirection===1?"↑":"↓"):"";b.closest("th").setAttribute("aria-sort",active?(sortDirection===1?"ascending":"descending"):"none")});
  renderChart();
 }
@@ -82,12 +85,29 @@ async function detail(){
 }
 let busy=false;
 async function refresh(){
- if(busy)return;busy=true;
- try{snapshot=await api("/api/state");$("connection").textContent="Connected";if(!selected&&snapshot.events.length)selected=snapshot.events[0].id;render();await detail()}
- catch(e){$("connection").textContent="Reconnecting"}finally{busy=false}
+ if(busy){pending=true;return}busy=true;
+ const rev=revision;
+ try{
+   const params=new URLSearchParams({q:$("search").value.trim(),state:$("filter").value,sort:sortKey,direction:sortDirection===1?"asc":"desc",page:String(page),size:"25"});
+   const data=await api("/api/state?"+params);
+   if(rev!==revision)return;
+   snapshot=data;$("connection").textContent="Connected";
+   if(!selected&&snapshot.events.length)selected=snapshot.events[0].id;
+   render();await detail();
+ }catch(e){$("connection").textContent="Reconnecting"}finally{busy=false;if(pending){pending=false;refresh()}}
+}
+function changeQuery(reset=true){
+ if(reset)page=1;
+ document.querySelector(".tablewrap").scrollTop=0;
+ revision++;
+ refresh();
 }
 async function action(path,data,success){
- try{const result=await api(path,data);if(result.id){last=result.id;selected=result.id;$("duplicate").disabled=false;}$("filter").value="";$("search").value="";toast(success);await refresh()}catch(e){toast(e.message)}
+ try{
+   const result=await api(path,data);
+   if(result.id){last=result.id;selected=result.id;$("duplicate").disabled=false;$("filter").value="";$("search").value="";sortKey="created";sortDirection=-1;page=1}
+   toast(success);changeQuery(false);
+ }catch(e){toast(e.message)}
 }
 function chooseTab(payload){
  $("payloadButton").setAttribute("aria-selected",String(payload));$("timelineButton").setAttribute("aria-selected",String(!payload));$("payloadTab").hidden=!payload;$("timelineTab").hidden=payload;document.querySelector(".payload-summary").hidden=payload;
@@ -99,8 +119,10 @@ $("send").onclick=()=>action("/api/demo",{type:$("kind").value},"Signed event ac
 $("duplicate").onclick=()=>action("/api/demo",{duplicate:last},"Duplicate suppressed.");
 $("replay").onclick=()=>action("/api/events/"+encodeURIComponent(selected)+"/replay",{},"Replay scheduled.");
 document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>action("/api/mode",{mode:b.dataset.mode},"Destination: "+b.dataset.mode+"."));
-document.querySelectorAll("[data-sort]").forEach(b=>b.onclick=()=>{if(sortKey===b.dataset.sort)sortDirection*=-1;else{sortKey=b.dataset.sort;sortDirection=sortKey==="created"?-1:1;}if(snapshot)render()});
-document.querySelectorAll("[data-facet]").forEach(b=>b.onclick=()=>{$("filter").value=b.dataset.facet;if(snapshot)render()});
+document.querySelectorAll("[data-sort]").forEach(b=>b.onclick=()=>{if(sortKey===b.dataset.sort)sortDirection*=-1;else{sortKey=b.dataset.sort;sortDirection=sortKey==="created"?-1:1;}changeQuery()});
+document.querySelectorAll("[data-facet]").forEach(b=>b.onclick=()=>{$("filter").value=b.dataset.facet;changeQuery()});
 if(matchMedia("(max-width: 800px)").matches)document.querySelector(".side-stats").open=false;
-$("filter").onchange=()=>{if(snapshot)render()};$("search").oninput=()=>{if(snapshot)render()};
+$("filter").onchange=()=>changeQuery();$("search").oninput=()=>changeQuery();
+$("prevPage").onclick=()=>{if(page>1){page--;changeQuery(false)}};
+$("nextPage").onclick=()=>{if(snapshot&&page<snapshot.pages){page++;changeQuery(false)}};
 refresh();setInterval(refresh,900);
