@@ -34,7 +34,7 @@ class HTTPTests(unittest.TestCase):
             return e.code,e.read()
     def test_health_and_dashboard(self):
         self.assertEqual(self.req("/health")[0],200)
-        self.assertIn(b"Delivery control plane",self.req("/")[1])
+        self.assertIn(b"Event delivery",self.req("/")[1])
         self.assertEqual(self.req("/app.js")[0],200)
     def test_ingestion_and_delivery(self):
         raw=json.dumps({"id":"evt_http","type":"order.created","data":{"reference":"DEMO-HTTP","amount_cents":42}}).encode()
